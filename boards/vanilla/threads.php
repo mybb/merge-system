@@ -46,7 +46,9 @@ class VANILLA_Converter_Module_Threads extends Converter_Module_Threads {
 				"visible"		=> 1
 			);
 			$this->debug->log->datatrace('$post', $post);
-			$db->insert_query("posts", $post);
+			$pid = $db->insert_query("posts", $post);
+			// Comments need this link before the optional counter rebuild.
+			$db->update_query("threads", array("firstpost" => $pid), "tid='{$tid}'");
 		}
 	}
 
@@ -61,6 +63,7 @@ class VANILLA_Converter_Module_Threads extends Converter_Module_Threads {
 		$insert_data['dateline'] = strtotime($data['DateInserted']);
 		$insert_data['subject'] = encode_to_utf8($this->bbcode_parser->convert_title($data['Name']), "discussion", "threads");
 		$insert_data['uid'] = $this->get_import->uid($data['InsertUserID']);
+		$insert_data['username'] = $this->get_import->username($data['InsertUserID']);
 		$insert_data['import_uid'] = $data['InsertUserID'];
 		$insert_data['views'] = $data['CountViews'];
 		$insert_data['closed'] = $data['Closed'];

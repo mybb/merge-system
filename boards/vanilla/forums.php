@@ -17,7 +17,7 @@ class VANILLA_Converter_Module_Forums extends Converter_Module_Forums {
 
 	var $settings = array(
 		'friendly_name' => 'forums',
-		'progress_column' => 'forum_id',
+		'progress_column' => 'CategoryID',
 		'default_per_screen' => 1000,
 	);
 
@@ -33,13 +33,15 @@ class VANILLA_Converter_Module_Forums extends Converter_Module_Forums {
 				"type"			=> "c",
 				"description"	=> "This forums were imported from your Vanilla installation",
 				"pid"			=> 0,
-				"parentlist"	=> "1",
+				"parentlist"	=> "",
 				"rules"			=> "",
 				"active"		=> 1,
 				"open"			=> 1,
 			);
 			// No "input", so no need to escape
 			$import_session['parent_fid'] = $db->insert_query("forums", $cat);
+			$fid = (int)$import_session['parent_fid'];
+			$db->update_query("forums", array("parentlist" => $fid), "fid='{$fid}'");
 		}
 	}
 
@@ -102,17 +104,45 @@ class VANILLA_Converter_Module_Forums extends Converter_Module_Forums {
 	 */
 	function cleanup()
 	{
-		global $db;
+		global $db, $import_session;
 
-		$query = $db->query("
-			SELECT f.fid, f2.fid as updatefid, f.import_fid
-			FROM ".TABLE_PREFIX."forums f
-			INNER JOIN ".TABLE_PREFIX."forums f2 ON (f2.import_fid=f.import_pid)
-			WHERE f.import_pid != 0 AND f.pid = 0
-		");
+		if(empty($import_session['parent_fid']))
+		{
+			return;
+		}
+
+		// Children can be imported on an earlier page than their parents.
+		$forums = array();
+		$query = $db->simple_select("forums", "fid, import_fid, import_pid", "import_fid > 0", array('order_by' => 'import_fid'));
 		while($forum = $db->fetch_array($query))
 		{
-			$db->update_query("forums", array('pid' => $forum['updatefid'], 'parentlist' => make_parent_list($forum['import_fid'])), "fid='{$forum['fid']}'", 1);
+			$forums[$forum['import_fid']] = $forum;
+		}
+		$db->free_result($query);
+
+		$root = (int)$import_session['parent_fid'];
+		$paths = array();
+		foreach($forums as $id => $forum)
+		{
+			// Follow Vanilla IDs up to a known path, a missing parent or a cycle.
+			$pending = array();
+			$parent = $id;
+			while(isset($forums[$parent]) && !isset($paths[$parent]) && !isset($pending[$parent]))
+			{
+				$pending[$parent] = $forums[$parent]['fid'];
+				$parent = $forums[$parent]['import_pid'];
+			}
+
+			// Resolve ancestors first. Attach disconnected branches to the wrapper.
+			$pid = isset($paths[$parent]) ? $forums[$parent]['fid'] : $root;
+			$path = isset($paths[$parent]) ? $paths[$parent] : $root;
+			foreach(array_reverse($pending, true) as $source => $fid)
+			{
+				$path .= ','.$fid;
+				$db->update_query("forums", array('pid' => $pid, 'parentlist' => $path), "fid='{$fid}'", 1);
+				$paths[$source] = $path;
+				$pid = $fid;
+			}
 		}
 	}
 }
