@@ -36,14 +36,47 @@ class VANILLA_Converter_Module_Users extends Converter_Module_Users {
 			SELECT u.*, GROUP_CONCAT(g.RoleID) as usergroups
 			FROM ".OLD_TABLE_PREFIX."user u
 			LEFT JOIN ".OLD_TABLE_PREFIX."userrole g ON(g.UserID=u.UserID)
-			WHERE u.Name != 'System' AND u.Deleted=0
+			WHERE (u.Name IS NULL OR u.Name != 'System') AND u.Deleted=0
 			GROUP BY u.UserID
+			ORDER BY u.UserID
 			LIMIT {$this->trackers['start_users']}, {$import_session['users_per_screen']}
 		");
 		while($user = $this->old_db->fetch_array($query))
 		{
 			$this->insert($user);
 		}
+	}
+
+	public function check_for_duplicates(&$user)
+	{
+		global $db;
+
+		if(trim((string)$user['Name']) !== '')
+		{
+			return parent::check_for_duplicates($user);
+		}
+
+		// A generated name isn't evidence of a matching account, even if both emails are empty.
+		$base = 'MergedUser'.(int)$user['UserID'];
+		$suffix = 0;
+		do
+		{
+			$user['Name'] = $base.($suffix ? '_'.$suffix : '');
+			$query = $db->simple_select("users", "uid", "username='".$db->escape_string($user['Name'])."'", array('limit' => 1));
+			$taken = $db->num_rows($query);
+			$db->free_result($query);
+			if(!$taken)
+			{
+				// A real Vanilla username may still be waiting on a later page.
+				$query = $this->old_db->simple_select("user", "UserID", "Name='".$this->old_db->escape_string($user['Name'])."'", array('limit' => 1));
+				$taken = $this->old_db->num_rows($query);
+				$this->old_db->free_result($query);
+			}
+			++$suffix;
+		}
+		while($taken);
+
+		return true;
 	}
 
 	function convert_data($data)
@@ -89,7 +122,7 @@ class VANILLA_Converter_Module_Users extends Converter_Module_Users {
 		// Get number of members
 		if(!isset($import_session['total_users']))
 		{
-			$query = $this->old_db->simple_select("user", "COUNT(*) as count", "Name != 'System' AND Deleted = 0");
+			$query = $this->old_db->simple_select("user", "COUNT(*) as count", "(Name IS NULL OR Name != 'System') AND Deleted = 0");
 			$import_session['total_users'] = $this->old_db->fetch_field($query, 'count');
 			$this->old_db->free_result($query);
 		}

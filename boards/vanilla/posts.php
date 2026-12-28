@@ -46,9 +46,9 @@ class VANILLA_Converter_Module_Posts extends Converter_Module_Posts {
 
 		$insert_data['fid'] = $this->get_import->fid($data['CategoryID']);
 		$insert_data['subject'] = encode_to_utf8($this->bbcode_parser->convert_title($data['Name']), "comment", "posts");
-		$insert_data['uid'] = $this->get_import->uid($data['InserUserID']);
-		$insert_data['import_uid'] = $data['InserUserID'];
-		$insert_data['username'] = $this->get_import->username($data['InserUserID']);
+		$insert_data['uid'] = $this->get_import->uid($data['InsertUserID']);
+		$insert_data['import_uid'] = $data['InsertUserID'];
+		$insert_data['username'] = $this->get_import->username($data['InsertUserID']);
 		$insert_data['dateline'] = strtotime($data['DateInserted']);
 		$insert_data['message'] = encode_to_utf8($this->bbcode_parser->convert($data['Body']), "comment", "posts");
 		$insert_data['ipaddress'] = my_inet_pton($data['InsertIPAddress']);
@@ -60,15 +60,11 @@ class VANILLA_Converter_Module_Posts extends Converter_Module_Posts {
 	{
 		global $db;
 
-		// Restore first post connections
-		$db->update_query("threads", array('firstpost' => $pid), "tid = '{$insert_data['tid']}' AND import_firstpost = '{$insert_data['import_pid']}'");
-		if($db->affected_rows() == 0)
-		{
-			$query = $db->simple_select("threads", "firstpost", "tid = '{$insert_data['tid']}'");
-			$first_post = $db->fetch_field($query, "firstpost");
-			$db->free_result($query);
-			$db->update_query("posts", array('replyto' => $first_post), "pid = '{$pid}'");
-		}
+		// Vanilla comments always follow the opening post created from the discussion.
+		$query = $db->simple_select("threads", "firstpost", "tid = '{$insert_data['tid']}'");
+		$first_post = $db->fetch_field($query, "firstpost");
+		$db->free_result($query);
+		$db->update_query("posts", array('replyto' => $first_post), "pid = '{$pid}'");
 	}
 
 	function fetch_total()
